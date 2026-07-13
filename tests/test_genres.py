@@ -25,3 +25,9 @@ def test_literature_and_fiction_is_not_a_bucket():
 def test_handles_empty_and_none():
     assert genre_of([]) is None
     assert genre_of(None) is None
+
+
+def test_substring_does_not_falsely_match_genre():
+    # Segment equality, not substring: "Romance Languages" must NOT bucket into "Romance".
+    assert genre_of(["Books", "Reference", "Foreign Language Study", "Romance Languages"]) is None
+    assert genre_of("Books > Reference > Romance Languages") is None
