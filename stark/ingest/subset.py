@@ -16,6 +16,16 @@ def _isbn(details) -> str | None:
                 return str(details[key])
     return None
 
+def _text(value) -> str | None:
+    """Amazon `description` is a list of strings (ndarray via parquet); flatten to one
+    blob so it fits the TEXT column (psycopg cannot adapt a list/ndarray to a param)."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value
+    joined = "\n".join(str(x) for x in value)
+    return joined or None
+
 def build_books(meta_dedup: pd.DataFrame) -> pd.DataFrame:
     """Full genre-subset catalogue. genre = mapped bucket; genre_path = raw path text.
     Rows outside the configured genres are dropped (genre_of -> None)."""
@@ -33,7 +43,7 @@ def build_books(meta_dedup: pd.DataFrame) -> pd.DataFrame:
                 "parent_asin": r.parent_asin,
                 "isbn": _isbn(r.details),
                 "title": r.title,
-                "description": r.description,
+                "description": _text(r.description),
                 "author": r.store,
                 "genre": bucket,
                 "genre_path": genre_path,

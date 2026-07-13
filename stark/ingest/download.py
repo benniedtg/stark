@@ -71,15 +71,17 @@ def download(repo_id: str, out: Path) -> Path:
 
 
 def main() -> None:
+    import pyarrow.parquet as pq
+
     from stark.config import HF_META, HF_REVIEWS
 
     reviews = download(HF_REVIEWS, DATA_DIR / "reviews.parquet")
     meta = download(HF_META, DATA_DIR / "meta.parquet")
     for path in (reviews, meta):
-        import pandas as pd
-
-        df = pd.read_parquet(path)
-        print(f"[download] {path.name}: {len(df):,} rows, columns={list(df.columns)}")
+        # Read only the footer for the counts; loading the whole 7-9 GB file just to
+        # print len() would defeat the streaming download and can OOM.
+        pf = pq.ParquetFile(path)
+        print(f"[download] {path.name}: {pf.metadata.num_rows:,} rows, columns={pf.schema_arrow.names}")
 
 
 if __name__ == "__main__":

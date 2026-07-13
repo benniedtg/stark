@@ -23,8 +23,14 @@ def _schema_db():
 
 @pytest.fixture
 def db(_schema_db):
-    """Per-test connection state: seed happens inside, rolled back at teardown."""
+    """Per-test clean slate. apply_sql_file() commits, so a rollback can't isolate tests;
+    truncate the tables instead (rollback first in case a prior test left conn in error)."""
     conn = _schema_db
-    conn.rollback()  # clean slate
+    conn.rollback()
+    with conn.cursor() as cur:
+        cur.execute(
+            "TRUNCATE interactions, users, books, dataset_split RESTART IDENTITY CASCADE"
+        )
+    conn.commit()
     yield conn
     conn.rollback()

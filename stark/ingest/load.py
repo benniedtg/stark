@@ -15,6 +15,10 @@ from stark.ingest.subset import build_books,  dedup_items, filter_reviews_to_cat
 
 DATA_DIR = Path("data")
 
+def _int_or(value, default: int | None) -> int | None:
+    """NaN-safe int coercion: raw rating/helpful_vote can be null and int(NaN) raises."""
+    return default if pd.isna(value) else int(cast(float, value))
+
 def _insert_books(conn, books: pd.DataFrame) -> dict[str, int]:
     asin_to_id: dict[str, int] = {}
     with conn.cursor() as cur:
@@ -48,10 +52,11 @@ def _insert_interactions(conn, reviews: pd.DataFrame, asin_to_id: dict[str, int]
                         r.user_id,
                         # parent_asin is a str at runtime; itertuples types it as Scalar (dict key needs str).
                         asin_to_id[cast(str, r.parent_asin)],
-                        # rating/timestamp are Scalar via itertuples; real types are float / int(ms).
-                        int(cast(float, r.rating)),
-                        bool(getattr(r, "verified_purchase", False)),
-                        int(getattr(r, "helpful_vote", 0) or 0),
+                        # rating/helpful_vote can be null in raw data -> NaN-safe (int(NaN) raises);
+                        # timestamp is Scalar via itertuples, real type int(ms).
+                        _int_or(r.rating, None),
+                        False if pd.isna(r.verified_purchase) else bool(r.verified_purchase),
+                        _int_or(r.helpful_vote, 0),
                         pd.to_datetime(cast(int, r.timestamp), unit="ms", utc=True),  # Amazon ts is epoch ms
                     )
                 )

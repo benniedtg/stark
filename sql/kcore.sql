@@ -2,7 +2,7 @@
 -- Produces cf_core_interactions (edges) and cf_core_users / cf_core_items (node sets).
 DROP TABLE IF EXISTS cf_core_interactions;
 CREATE TABLE cf_core_interactions AS
-SELECT user_id, book_id FROM interactions WHERE split = 'train';
+SELECT DISTINCT user_id, book_id FROM interactions WHERE split = 'train';
 
 DO $$
 DECLARE
