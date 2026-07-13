@@ -3,11 +3,13 @@ from stark.baselines.metrics import mae, rmse
 from stark.baselines.popularity import PopularityBaseline
 
 def test_rmse_known_value():
-    assert rmse([3.0, 5.0], [4.0, 4.0]) == pytest.approx(1.0, abs=1e-6)
+    # residuals 1 and 3 -> RMSE = sqrt((1+9)/2) = sqrt(5); distinct from MAE=2 so this
+    # pins RMSE's square/sqrt, not just "some error metric".
+    assert rmse([3.0, 7.0], [4.0, 4.0]) == pytest.approx(5 ** 0.5, abs=1e-6)
 
 
 def test_mae_known_value():
-    assert mae([3.0, 5.0], [4.0, 4.0]) == pytest.approx(1.0, abs=1e-6)
+    assert mae([3.0, 7.0], [4.0, 4.0]) == pytest.approx(2.0, abs=1e-6)
 
 
 def test_popularity_predicts_item_mean_and_falls_back_to_global():
