@@ -1,7 +1,7 @@
-"""Evaluate popularity + MF baselines on the temporal TEST split. Explicit-rating RMSE/MAE
+"""Evaluate popularity + MF baselines on the temporal TEST split. Explicit-rating RMSE/MAE.
 
-MF trains on TRAIN interactions restricted to the CF k-core; 
-test pairs whose user or item is outside the core fall backto the global mean"""
+MF trains on TRAIN interactions restricted to the CF k-core; test pairs whose user or item is
+outside the core fall back to the global mean (reported as coverage)."""
 from stark.baselines.metrics import rmse, mae
 from stark.baselines.mf import BiasedMF
 from stark.baselines.popularity import PopularityBaseline
@@ -26,6 +26,9 @@ def main() -> None:
                WHERE i.split='train'""",
         )
         test = _fetch(cur, "SELECT user_id, book_id, rating FROM interactions WHERE split='test'")
+
+    if not test:
+        raise SystemExit("[run_baselines] no test-split interactions found. Run the load + split first.")
 
     actual = [r[2] for r in test]
 
