@@ -12,6 +12,10 @@ def _mlp(in_dim: int, hidden:int, out_dim: int) -> nn.Sequential:
     return nn.Sequential(nn.Linear(in_dim,hidden), nn.ReLU(), nn.Linear(hidden, out_dim))
 
 class TwoTower(nn.Module):
+    # Type hint for the registered buffer: nn.Module.__getattr__ is typed `Tensor | Module`,
+    # so without this, float(model.global_mean) fails type-checking (Module isn't ConvertibleToFloat).
+    global_mean: torch.Tensor
+
     def __init__(self, in_dim: int = 384, d: int = 128, hidden: int = 256,
                  global_mean: float = 0.0):
         super().__init__()
