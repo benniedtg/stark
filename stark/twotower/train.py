@@ -3,8 +3,7 @@
 Examples arrive as dicts of numpy arrays (history, has_history, item_index, rating) plus a shared
 `frozen` matrix (n_books, in_dim). `item` is NOT materialised per row -- it equals frozen[book_id],
 so each row carries only an int index into `frozen` and the batch gathers frozen[item_index[b]] on
-the fly. This keeps train RAM bounded (16 GB target): the 4.45M-row item stack (~6.8 GB, mostly
-duplicate rows) is never built. The loop is DB-free and unit-testable on synthetic data."""
+the fly. """
 
 import copy
 
