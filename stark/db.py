@@ -15,3 +15,12 @@ def apply_sql_file(conn: psycopg.Connection, path: str | Path) -> None:
         # overload rejects a runtime str as an injection guard, so assert LiteralString.
         cur.execute(cast(LiteralString, sql))
     conn.commit()
+
+
+def to_pgvector(vec) -> str:
+    """Serialise a numeric vector to pgvector's text literal '[a,b,...]' (cast ::vector).
+
+    One serialiser shared by the stored item vectors (build_index) and the query vector
+    (retrieval.nearest): the two are compared under the same metric, so they must format
+    identically -- keeping a single copy stops them from drifting apart."""
+    return "[" + ",".join(f"{float(x):.6f}" for x in vec) + "]"

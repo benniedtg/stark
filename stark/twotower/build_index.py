@@ -5,23 +5,20 @@ Vectors are written in pgvector's text format ('[a,b,...]') cast ::vector -- no 
 from pathlib import Path
 import numpy as np
 import pandas as pd
-import torch 
+import torch
 
 from stark.config import db_url
-from stark.db import apply_sql_file, connect
+from stark.db import apply_sql_file, connect, to_pgvector
 from stark.twotower.model import TwoTower
 
 DATA_DIR = Path('data')
 
 def _load_model():
-    ckpt = torch.load(DATA_DIR/"twotower.pt", weights_only = True)
-    model = TwoTower(in_dim=ckpt['in_dim'], d=ckpt["d"], hidden=ckpt['hidden'])
+    ckpt = torch.load(DATA_DIR/"twotower.pt", weights_only=True)
+    model = TwoTower(in_dim=ckpt["in_dim"], d=ckpt["d"], hidden=ckpt["hidden"])
     model.load_state_dict(ckpt["state_dict"])
     model.eval()
     return model
-
-def _to_pgvector(vec: np.ndarray) -> str:
-    return "[" + ",".join(f"{x:.6f}" for x in vec) + "]"
 
 def main() -> None:
     frozen = pd.read_parquet(DATA_DIR/"item_frozen.parquet")
@@ -39,7 +36,7 @@ def main() -> None:
         cur.execute("TRUNCATE item_embeddings")
         with cur.copy("COPY item_embeddings (book_id, vec) FROM STDIN") as copy:
             for bid, vec in zip(book_ids, served):
-                copy.write_row((int(bid), _to_pgvector(vec)))
+                copy.write_row((int(bid), to_pgvector(vec)))
     conn.commit()
 
     with conn.cursor() as cur:
