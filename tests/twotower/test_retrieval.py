@@ -41,8 +41,8 @@ def test_all_empty_is_zero_not_crash():
 
 
 def _axis(a: float, b: float = 0.0) -> np.ndarray:
-    """A 129-d vector with mass on the first two axes (rest zero)."""
-    v = np.zeros(129, dtype="float32")
+    """A 257-d vector with mass on the first two axes (rest zero); matches item_embeddings VECTOR(257)."""
+    v = np.zeros(257, dtype="float32")
     v[0], v[1] = a, b
     return v
 

@@ -85,10 +85,10 @@ def main() -> None:
         }
 
     train, val = load("train"), load("val")
-    model = train_model(train, val, frozen, d=128, in_dim=384, hidden=256,
+    model = train_model(train, val, frozen, d=256, in_dim=384, hidden=256,
                         epochs=100, lr=1e-2, patience=8, seed=0)
     torch.save({"state_dict": model.state_dict(), "global_mean": float(model.global_mean),
-                "d": 128, "in_dim": 384, "hidden": 256}, data_dir / "twotower.pt")
+                "d": 256, "in_dim": 384, "hidden": 256}, data_dir / "twotower.pt")
     print(f"[train] saved data/twotower.pt (val RMSE early-stopped; global_mean="
           f"{float(model.global_mean):.4f})")
 
