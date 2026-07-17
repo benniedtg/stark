@@ -28,5 +28,4 @@ def to_pgvector(vec) -> str:
 
 def from_pgvector(text) -> "np.ndarray":
     """Parse pgvector's text literal '[a,b,...]' back to a float32 ndarray (inverse of to_pgvector)."""
-    import numpy as np
     return np.array(str(text).strip("[]").split(","), dtype="float32")
