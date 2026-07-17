@@ -37,7 +37,7 @@ uv run python -m stark.run_baselines             # RMSE table
 | popularity | 1.0697 | 0.8277 | 1.000 |
 | mf         | 1.0674 | 0.8555 | 0.027 |
 
-> **Read honestly.** MF covers only **2.7%** of test pairs — the temporal split puts almost all
+> MF covers only **2.7%** of test pairs — the temporal split puts almost all
 > test users/items outside the train k-core — so ~97% of MF's predictions are the global-mean
 > fallback. Its 0.0023 RMSE edge over popularity is fallback noise, not a CF win (MF's MAE is
 > actually worse). That is the point: pure CF collapses on a cold/temporal split, motivating the
@@ -72,14 +72,14 @@ uv run python -m stark.twotower.evaluate      # segmented RMSE table + genre-pur
 
 twotower coverage: 1.000 · genre-purity@10: 0.433 (base rate 0.358) · item factor `d=256`
 
-> **Read honestly (RMSE).** The cold-start thesis holds: the two-tower beats MF on **full**
+> **RMSE:** The cold-start thesis holds: the two-tower beats MF on **full**
 > (1.0414 vs 1.0676) and **cold** (1.0428 vs 1.0716, n=289,544 ≈ 97.5% of test). MF wins only on
 > the **warm** MF-covered slice (0.8924, n=7,321 ≈ 2.5%), where it has real embeddings; on the
 > temporal split almost every test pair is cold, so MF falls back to the global mean and merely
 > ties popularity (1.0716 vs 1.0713). RMSE here is clamped for all three models, so it is not
 > directly comparable to Increment 1's unclamped table.
 >
-> **Read honestly (genre-purity).** genre-purity@10 is **0.433**, clearly above the base rate
+> **Genre-purity:** genre-purity@10 is **0.433**, clearly above the base rate
 > (0.358) — but this needed the item factor at **`d=256`**. At `d=128` it was only 0.375, and a
 > diagnostic isolating the pure factor `v` (querying with `[v‖0]`) gave 0.359 ≈ base: `v` carried
 > no genre, the whole lift was the content-derived bias `b`. Doubling capacity changed that — the
