@@ -13,11 +13,13 @@ def _schema_db():
     with conn.cursor() as cur:
         cur.execute(
             "DROP TABLE IF EXISTS interactions, users, books, dataset_split, "
-            "cf_core_interactions, cf_core_users, cf_core_items, item_embeddings CASCADE"
+            "cf_core_interactions, cf_core_users, cf_core_items, item_embeddings, "
+            "item_frozen, feedback_events CASCADE"
         )
     conn.commit()
     apply_sql_file(conn, "sql/001_schema.sql")
     apply_sql_file(conn, "sql/003_item_embeddings.sql")
+    apply_sql_file(conn, "sql/004_serving.sql")
     yield conn
     conn.close()
 
