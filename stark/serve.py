@@ -39,3 +39,19 @@ def fetch_frozen(conn, book_ids) -> np.ndarray:
     if missing:
         raise ValueError(f"item_frozen missing book_ids {missing}; run stark.twotower.build_frozen")
     return np.stack([by_id[b] for b in book_ids]).astype("float32")
+
+def retrieve(conn, query_vec, genres, exclude, k, global_mean) -> list[Rec]:
+    """Top-k Recs by inner product with query_vec (257-d), restricted to `genres` and excluding
+    `exclude` book_ids. predicted_rating = clamp(global_mean + u.v + b) = clamp(gloabl_mean - (vec <#> query))."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT e.book_id, b.title, b.genre, (e.vec <#> %(q)s::vector) AS neg_ip
+               FROM item_embeddings e JOIN books b ON b.book_id = e.book_id
+               WHERE b.genre = ANY(%(g)s) AND e.book_id <> ALL(%(x)s)
+               ORDER BY e.vec <#> %(q)s::vector
+               LIMIT %(k)s""",
+            {"q": to_pgvector(query_vec), "g": list(genres), "x": list(exclude), "k": k},
+        )
+        rows = cur.fetchall()
+    return [Rec(bid, title, genre, float(clamp_ratings([global_mean - neg_ip])[0]))
+            for bid, title, genre, neg_ip in rows]
