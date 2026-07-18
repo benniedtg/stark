@@ -88,6 +88,33 @@ twotower coverage: 1.000 · genre-purity@10: 0.433 (base rate 0.358) · item fac
 > preserves the frozen encoder's genre structure. Trade-off: RMSE ticked up ~0.001 (still beating MF
 > on full and cold) — a good exchange for the genre signal.
 
+## Increment 2b — serving UI (Streamlit)
+
+An interactive Streamlit app over the 2a model + pgvector index: pick genre(s) and like a few
+books → the liked books pool into a user vector → genre-filtered HNSW retrieval → a results grid
+with a visual half-star predicted rating (`predicted x/5`) and a "because you liked X" line →
+like / save / more-like-this feedback logged to `feedback_events` (flywheel, unused in v1 scoring).
+
+Cold users (no likes yet) get a most-popular-in-genre fallback; once they like ≥1 book the
+two-tower user vector drives retrieval. The onboarding slate and the fallback both collapse
+Amazon **editions** of one work (near-duplicate titles — Movie Tie-In / Kindle / ": A Novel" —
+sharing a near-identical `rating_count`) to a single row via a normalized work-title key, so one
+popular book can't fill the list with itself.
+
+### Run (after 2a: `build_index` populated)
+
+```bash
+uv run python -m stark.twotower.build_frozen   # frozen 384-d vecs -> item_frozen
+uv run streamlit run app.py
+```
+
+> **Why nearly every rec shows ~5 stars:** predicted rating is `global_mean + u·v + b` with
+> `global_mean ≈ 4.31` and a narrow learned spread — the whole Romance genre sits in ~4.3–4.94.
+> Recommendations are the top of that band, and nearest-half rounding maps ≥4.75 to a full 5, so
+> the stars saturate. The absolute star value carries little signal at the top; the **ranking** is
+> the real output. The exact `x/5` number is shown next to the stars so the small differences stay
+> visible. A wider rating head (implicit / ranking loss) is Increment 3.
+
 ## Tests
 
 ```bash
