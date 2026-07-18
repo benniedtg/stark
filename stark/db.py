@@ -1,6 +1,7 @@
 """Thin Postgres helpers"""
 from pathlib import Path
 from typing import LiteralString, cast
+import numpy as np
 
 import psycopg
 
@@ -24,3 +25,7 @@ def to_pgvector(vec) -> str:
     (retrieval.nearest): the two are compared under the same metric, so they must format
     identically -- keeping a single copy stops them from drifting apart."""
     return "[" + ",".join(f"{float(x):.6f}" for x in vec) + "]"
+
+def from_pgvector(text) -> "np.ndarray":
+    """Parse pgvector's text literal '[a,b,...]' back to a float32 ndarray (inverse of to_pgvector)."""
+    return np.array(str(text).strip("[]").split(","), dtype="float32")
