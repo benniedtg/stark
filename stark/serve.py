@@ -81,3 +81,29 @@ def why_this(conn, rec_ids, liked_ids) -> dict:
         best = max(liked_ids, key=lambda l: float(vecs[r] @ vecs[l]))
         out[r] = titles[best]
     return out
+
+def onboarding_slate(conn, genres, n) -> list:
+    """(book_id, title) of the n most-rated books in `genres` -- the slate the user likes from."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT book_id, title FROM books
+               WHERE genre = ANY(%s)
+               ORDER BY rating_count DESC NULLS LAST
+               LIMIT %s""",
+            (list(genres), n),
+        )
+        return cur.fetchall()
+
+
+def popular_in_genre(conn, genres, k, exclude) -> list[Rec]:
+    """Cold-user fallback: most-rated books in `genres`, predicted rating = the book's avg_rating."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT book_id, title, genre, avg_rating FROM books
+               WHERE genre = ANY(%(g)s) AND book_id <> ALL(%(x)s)
+               ORDER BY rating_count DESC NULLS LAST
+               LIMIT %(k)s""",
+            {"g": list(genres), "x": list(exclude), "k": k},
+        )
+        return [Rec(bid, title, genre, float(clamp_ratings([ar if ar is not None else 0.0])[0]))
+                for bid, title, genre, ar in cur.fetchall()]

@@ -4,7 +4,7 @@ from stark.db import from_pgvector, to_pgvector
 
 import torch
 from stark.twotower.model import TwoTower
-from stark.serve import user_vector, fetch_frozen, retrieve, recommend, more_like_this, why_this
+from stark.serve import user_vector, fetch_frozen, retrieve, recommend, more_like_this, why_this, onboarding_slate, popular_in_genre
 
 def test_from_pgvector_roundtrips_to_pgvector():
     v = np.array([1.0, -0.5, 0.25], dtype="float32")
@@ -138,3 +138,28 @@ def test_why_this_maps_each_rec_to_its_nearest_liked_book(db):
     out = why_this(db, rec_ids=[10, 11], liked_ids=[1, 2])
     assert out[10] == "title-1"    # rec 10 closest to liked A (book 1)
     assert out[11] == "title-2"    # rec 11 closest to liked B (book 2)
+
+def _insert_book(conn, book_id, genre, rating_count, avg_rating):
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO books (book_id, parent_asin, genre, title, rating_count, avg_rating) "
+            "VALUES (%s, %s, %s, %s, %s, %s)",
+            (book_id, f"B{book_id}", genre, f"title-{book_id}", rating_count, avg_rating),
+        )
+    conn.commit()
+
+
+def test_onboarding_slate_returns_most_popular_in_genre(db):
+    _insert_book(db, 1, "Romance", 100, 4.5)
+    _insert_book(db, 2, "Romance", 500, 4.0)
+    _insert_book(db, 3, "Mystery, Thriller & Suspense", 999, 4.9)   # wrong genre
+    slate = onboarding_slate(db, genres=["Romance"], n=2)
+    assert [bid for bid, _title in slate] == [2, 1]                 # by rating_count desc
+
+
+def test_popular_in_genre_excludes_and_predicts_avg_rating(db):
+    _insert_book(db, 1, "Romance", 100, 4.5)
+    _insert_book(db, 2, "Romance", 500, 3.0)
+    recs = popular_in_genre(db, genres=["Romance"], k=10, exclude=[2])
+    assert [r.book_id for r in recs] == [1]                         # 2 excluded
+    assert recs[0].predicted_rating == pytest.approx(4.5)          # book's avg_rating
