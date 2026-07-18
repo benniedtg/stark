@@ -55,3 +55,14 @@ def retrieve(conn, query_vec, genres, exclude, k, global_mean) -> list[Rec]:
         rows = cur.fetchall()
     return [Rec(bid, title, genre, float(clamp_ratings([global_mean - neg_ip])[0]))
             for bid, title, genre, neg_ip in rows]
+
+def recommend(conn, model, liked_ids, genres, k) -> list[Rec]:
+    """Onboarding recommendations: pool the liked books into a user vector, retrieve top-k."""
+    query = user_vector(model, fetch_frozen(conn, liked_ids))
+    return retrieve(conn, query, genres, exclude=list(liked_ids), k=k,
+                    global_mean=float(model.global_mean))
+
+def more_like_this(conn, model, liked_ids, book_id, genres, k) -> list[Rec]:
+    """'More like this' = add book_id to the liked set, recompute the user vector, re-recommend."""
+    liked = list(liked_ids) + ([book_id] if book_id not in liked_ids else [])
+    return recommend(conn, model, liked, genres, k)

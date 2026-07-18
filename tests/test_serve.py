@@ -4,7 +4,7 @@ from stark.db import from_pgvector, to_pgvector
 
 import torch
 from stark.twotower.model import TwoTower
-from stark.serve import user_vector, fetch_frozen, retrieve
+from stark.serve import user_vector, fetch_frozen, retrieve, recommend, more_like_this
 
 def test_from_pgvector_roundtrips_to_pgvector():
     v = np.array([1.0, -0.5, 0.25], dtype="float32")
@@ -91,3 +91,40 @@ def test_retrieve_filters_by_genre_excludes_and_orders_by_inner_product(db):
     assert recs[0].predicted_rating == 5.0
     assert recs[1].predicted_rating == pytest.approx(5.0)  # 4.0 + 1.0
     assert recs[0].genre == "Romance"
+
+def _seed_book_frozen_served(db, model, bid, frozen_fill):
+    v384 = _vec384(frozen_fill)
+    served = model.served_vector(torch.from_numpy(v384[None]).float()).detach().numpy()[0]
+    with db.cursor() as cur:
+        cur.execute("INSERT INTO books (book_id, parent_asin, genre, title) VALUES (%s,%s,%s,%s)",
+                    (bid, f"B{bid}", "Romance", f"title-{bid}"))
+        cur.execute("INSERT INTO item_frozen (book_id, vec) VALUES (%s, %s::vector)",
+                    (bid, to_pgvector(v384)))
+        cur.execute("INSERT INTO item_embeddings (book_id, vec) VALUES (%s, %s::vector)",
+                    (bid, to_pgvector(served)))
+    db.commit()
+
+def test_recommend_uses_liked_history_and_excludes_liked(db):
+    torch.manual_seed(0)
+    model = TwoTower(in_dim=384, d=256, hidden=256, global_mean=4.0)
+    for bid, fill in [(1, 0.5), (2, 0.9), (10, 1.0)]:
+        _seed_book_frozen_served(db, model, bid, fill)
+
+    recs = recommend(db, model, liked_ids=[10], genres=["Romance"], k=10)
+
+    rec_ids = [r.book_id for r in recs]
+    assert 10 not in rec_ids                       # the liked book is excluded
+    assert set(rec_ids) == {1, 2}                  # both other Romance candidates returned
+    assert all(1.0 <= r.predicted_rating <= 5.0 for r in recs)
+
+
+def test_more_like_this_treats_the_book_as_another_like(db):
+    torch.manual_seed(0)
+    model = TwoTower(in_dim=384, d=256, hidden=256, global_mean=4.0)
+    for bid, fill in [(1, 0.5), (2, 0.9), (10, 1.0)]:
+        _seed_book_frozen_served(db, model, bid, fill)
+
+    # Starting from liking book 1, "more like this" on book 2 must exclude BOTH 1 and 2.
+    recs = more_like_this(db, model, liked_ids=[1], book_id=2, genres=["Romance"], k=10)
+    assert {r.book_id for r in recs} == {10}
+
