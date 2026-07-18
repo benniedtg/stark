@@ -21,6 +21,14 @@ class Rec(NamedTuple):
     genre: str
     predicted_rating: float
 
+def load_model() -> TwoTower:
+    ckpt = torch.load(DATA_DIR / "twotower.pt", weights_only=True)
+    model = TwoTower(in_dim=ckpt["in_dim"], d=ckpt["d"], hidden=ckpt["hidden"],
+                     global_mean=ckpt["global_mean"])
+    model.load_state_dict(ckpt["state_dict"])
+    model.eval()
+    return model
+
 
 def user_vector(model: TwoTower, liked_frozen: np.ndarray) -> np.ndarray:
     """(n, 384) liked frozen vecs -> the 257-d retrieval query [u || 1]. Requires n >= 1."""
