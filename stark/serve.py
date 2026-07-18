@@ -66,3 +66,18 @@ def more_like_this(conn, model, liked_ids, book_id, genres, k) -> list[Rec]:
     """'More like this' = add book_id to the liked set, recompute the user vector, re-recommend."""
     liked = list(liked_ids) + ([book_id] if book_id not in liked_ids else [])
     return recommend(conn, model, liked, genres, k)
+
+def why_this(conn, rec_ids, liked_ids) -> dict:
+    """rec_id -> title of the liked book whoose served vector has the largest inner product with
+    the rec's served vector (item-item nearest liked book)"""
+    ids = list(rec_ids) + list(liked_ids)
+    with conn.cursor() as cur:
+        cur.execute("SELECT book_id, vec FROM item_embeddings WHERE book_id = ANY(%s)", (ids,))
+        vecs = {bid: from_pgvector(v) for bid, v in cur.fetchall()}
+        cur.execute("SELECT book_id, title FROM books WHERE book_id = ANY(%s)", (list(liked_ids),))
+        titles = dict(cur.fetchall())
+    out = {}
+    for r in rec_ids:
+        best = max(liked_ids, key=lambda l: float(vecs[r] @ vecs[l]))
+        out[r] = titles[best]
+    return out

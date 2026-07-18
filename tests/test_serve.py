@@ -4,7 +4,7 @@ from stark.db import from_pgvector, to_pgvector
 
 import torch
 from stark.twotower.model import TwoTower
-from stark.serve import user_vector, fetch_frozen, retrieve, recommend, more_like_this
+from stark.serve import user_vector, fetch_frozen, retrieve, recommend, more_like_this, why_this
 
 def test_from_pgvector_roundtrips_to_pgvector():
     v = np.array([1.0, -0.5, 0.25], dtype="float32")
@@ -128,3 +128,13 @@ def test_more_like_this_treats_the_book_as_another_like(db):
     recs = more_like_this(db, model, liked_ids=[1], book_id=2, genres=["Romance"], k=10)
     assert {r.book_id for r in recs} == {10}
 
+def test_why_this_maps_each_rec_to_its_nearest_liked_book(db):
+    # Non-parallel served vecs so the nearest liked book is unambiguous (Rule 9).
+    _insert_served(db, 1, "Romance", _vec257(1.0, 0.0))    # liked A: axis 0
+    _insert_served(db, 2, "Romance", _vec257(0.0, 1.0))    # liked B: axis 1
+    _insert_served(db, 10, "Romance", _vec257(3.0, 0.1))   # rec near A
+    _insert_served(db, 11, "Romance", _vec257(0.1, 3.0))   # rec near B
+
+    out = why_this(db, rec_ids=[10, 11], liked_ids=[1, 2])
+    assert out[10] == "title-1"    # rec 10 closest to liked A (book 1)
+    assert out[11] == "title-2"    # rec 11 closest to liked B (book 2)
