@@ -1,10 +1,12 @@
 import numpy as np
 import pytest
+import uuid
+
 from stark.db import from_pgvector, to_pgvector
 
 import torch
 from stark.twotower.model import TwoTower
-from stark.serve import user_vector, fetch_frozen, retrieve, recommend, more_like_this, why_this, onboarding_slate, popular_in_genre
+from stark.serve import user_vector, fetch_frozen, retrieve, recommend, more_like_this, why_this, onboarding_slate, popular_in_genre, log_feedback
 
 def test_from_pgvector_roundtrips_to_pgvector():
     v = np.array([1.0, -0.5, 0.25], dtype="float32")
@@ -163,3 +165,13 @@ def test_popular_in_genre_excludes_and_predicts_avg_rating(db):
     recs = popular_in_genre(db, genres=["Romance"], k=10, exclude=[2])
     assert [r.book_id for r in recs] == [1]                         # 2 excluded
     assert recs[0].predicted_rating == pytest.approx(4.5)          # book's avg_rating
+
+def test_log_feedback_inserts_event_row(db):
+    _insert_book(db, 1, "Romance", 100, 4.5)
+    sid = str(uuid.uuid4())
+    log_feedback(db, sid, book_id=1, event_type="like")
+    with db.cursor() as cur:
+        cur.execute("SELECT session_id, book_id, event_type FROM feedback_events")
+        rows = cur.fetchall()
+    assert len(rows) == 1
+    assert str(rows[0][0]) == sid and rows[0][1] == 1 and rows[0][2] == "like"

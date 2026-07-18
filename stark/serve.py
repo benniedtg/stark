@@ -107,3 +107,12 @@ def popular_in_genre(conn, genres, k, exclude) -> list[Rec]:
         )
         return [Rec(bid, title, genre, float(clamp_ratings([ar if ar is not None else 0.0])[0]))
                 for bid, title, genre, ar in cur.fetchall()]
+    
+def log_feedback(conn, session_id, book_id, event_type) -> None:
+    """Insert one feedback event (like | save | more_like_this)."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO feedback_events (session_id, book_id, event_type) VALUES (%s, %s, %s)",
+            (session_id, book_id, event_type),
+        )
+    conn.commit()
