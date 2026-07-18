@@ -166,6 +166,44 @@ def test_popular_in_genre_excludes_and_predicts_avg_rating(db):
     assert [r.book_id for r in recs] == [1]                         # 2 excluded
     assert recs[0].predicted_rating == pytest.approx(4.5)          # book's avg_rating
 
+def _insert_titled(conn, book_id, genre, title, rating_count):
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO books (book_id, parent_asin, genre, title, rating_count, avg_rating) "
+            "VALUES (%s, %s, %s, %s, %s, %s)",
+            (book_id, f"B{book_id}", genre, title, rating_count, 4.0),
+        )
+    conn.commit()
+
+
+# Amazon lists one row per edition (Movie Tie-In, Kindle, ": A Novel", "X, The", ...) with a
+# near-identical rating_count, so a popular work otherwise fills the slate with duplicates.
+def test_onboarding_slate_collapses_editions_of_a_work_to_the_top_edition(db):
+    _insert_titled(db, 1, "Romance", "The Girl on the Train", 500)             # work A, top edition
+    _insert_titled(db, 2, "Romance", "The Girl on the Train: A Novel", 498)    # work A edition
+    _insert_titled(db, 3, "Romance", "The Girl on the Train (Movie Tie-In)", 495)  # work A edition
+    _insert_titled(db, 5, "Romance", "Silent Patient, The", 450)               # work C edition
+    _insert_titled(db, 6, "Romance", "The Silent Patient", 460)               # work C, top edition
+    _insert_titled(db, 4, "Romance", "Gone Girl", 400)                        # work B
+
+    slate = onboarding_slate(db, genres=["Romance"], n=10)
+
+    # One row per WORK, highest-rating_count edition kept, still ordered by rating_count desc.
+    assert [bid for bid, _title in slate] == [1, 6, 4]
+
+
+def test_popular_in_genre_collapses_editions_and_still_excludes(db):
+    _insert_titled(db, 1, "Romance", "The Girl on the Train", 500)
+    _insert_titled(db, 2, "Romance", "The Girl on the Train: A Novel", 498)
+    _insert_titled(db, 6, "Romance", "The Silent Patient", 460)
+    _insert_titled(db, 4, "Romance", "Gone Girl", 400)
+
+    recs = popular_in_genre(db, genres=["Romance"], k=10, exclude=[4])
+
+    # Gone Girl excluded; the two Girl-on-the-Train editions collapse to the top one.
+    assert [r.book_id for r in recs] == [1, 6]
+
+
 def test_log_feedback_inserts_event_row(db):
     _insert_book(db, 1, "Romance", 100, 4.5)
     sid = str(uuid.uuid4())

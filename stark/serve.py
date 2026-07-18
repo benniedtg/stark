@@ -14,6 +14,17 @@ from stark.twotower.model import TwoTower
 
 DATA_DIR = Path("data")
 
+# The catalogue has one row per Amazon edition (no work id): "The Girl on the Train",
+# ": A Novel", "(Movie Tie-In)", "X, The" ... are distinct book_ids with a near-identical
+# rating_count, so popularity queries otherwise return the same work many times. Collapse to a
+# normalized-title key -- drop the subtitle/format after :/(/[ , a leading/trailing article,
+# and case/whitespace -- so DISTINCT ON keeps one row (the top edition) per work.
+_WORK_KEY = (
+    r"btrim(regexp_replace(regexp_replace(regexp_replace("
+    r"lower(regexp_replace(title, '[:(\[].*$', '')), "
+    r"'^(the|a|an)\s+', ''), ',\s*(the|a|an)\s*$', ''), '\s+', ' '))"
+)
+
 
 class Rec(NamedTuple):
     book_id: int
@@ -91,11 +102,17 @@ def why_this(conn, rec_ids, liked_ids) -> dict:
     return out
 
 def onboarding_slate(conn, genres, n) -> list:
-    """(book_id, title) of the n most-rated books in `genres` -- the slate the user likes from."""
+    """(book_id, title) of the n most-rated *works* in `genres` -- the slate the user likes from.
+    Editions of one work collapse to a single row (top edition) via _WORK_KEY, so a popular
+    book doesn't fill the slate with duplicates."""
     with conn.cursor() as cur:
         cur.execute(
-            """SELECT book_id, title FROM books
-               WHERE genre = ANY(%s)
+            f"""SELECT book_id, title FROM (
+                   SELECT DISTINCT ON ({_WORK_KEY}) book_id, title, rating_count
+                   FROM books
+                   WHERE genre = ANY(%s)
+                   ORDER BY {_WORK_KEY}, rating_count DESC NULLS LAST
+               ) t
                ORDER BY rating_count DESC NULLS LAST
                LIMIT %s""",
             (list(genres), n),
@@ -107,8 +124,12 @@ def popular_in_genre(conn, genres, k, exclude) -> list[Rec]:
     """Cold-user fallback: most-rated books in `genres`, predicted rating = the book's avg_rating."""
     with conn.cursor() as cur:
         cur.execute(
-            """SELECT book_id, title, genre, avg_rating FROM books
-               WHERE genre = ANY(%(g)s) AND book_id <> ALL(%(x)s)
+            f"""SELECT book_id, title, genre, avg_rating FROM (
+                   SELECT DISTINCT ON ({_WORK_KEY}) book_id, title, genre, avg_rating, rating_count
+                   FROM books
+                   WHERE genre = ANY(%(g)s) AND book_id <> ALL(%(x)s)
+                   ORDER BY {_WORK_KEY}, rating_count DESC NULLS LAST
+               ) t
                ORDER BY rating_count DESC NULLS LAST
                LIMIT %(k)s""",
             {"g": list(genres), "x": list(exclude), "k": k},
