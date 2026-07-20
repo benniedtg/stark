@@ -31,8 +31,8 @@ class TwoTower(nn.Module):
 
     def item_out(self, item_frozen: torch.Tensor):
         out = self.item_mlp(item_frozen)
-        return out[:, : self.d], out[:, self.d]              # v (N,d), b (N,)  
-    
+        return out[:, : self.d], out[:, self.d]              # v (N,d), b (N,)
+
     def item_factor(self, item_frozen: torch.Tensor) -> torch.Tensor:
         """(N, d) ranking/retrieval item vector v (no bias) for implicit u.v."""
         return self.item_mlp(item_frozen)[:, : self.d]
