@@ -35,3 +35,12 @@ def test_empty_history_uses_default_user_vector():
     # Row 1 (no history) must equal user_mlp applied to the learned default-user vector.
     expected = m.user_mlp(m.default_user.unsqueeze(0)).squeeze(0)
     torch.testing.assert_close(u[1], expected)
+
+def test_item_factor_is_v_without_bias():
+    # Phase-2 ranking uses u.v: item_factor returns just v (d dims), no bias slot.
+    m = _model()
+    item = torch.randn(4, 8)
+    v = m.item_factor(item)
+    v_from_out, _b = m.item_out(item)
+    assert v.shape == (4, 4)                       # d=4, bias dropped
+    torch.testing.assert_close(v, v_from_out)
