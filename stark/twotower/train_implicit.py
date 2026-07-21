@@ -72,8 +72,12 @@ def train_implicit(train, val, frozen, ckpt, *, epochs=50, lr=1e-3, weight_decay
   opt = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=weight_decay)
   n = tr_idx.shape[0]
 
+  model.eval()
+  print(f"[train_implicit] warm-start val Recall@{VAL_K}="
+        f"{_val_recall(model, val, frozen, n_books, rng):.4f}")
+
   best, best_state, since = -1.0, None, 0
-  for _ in range(epochs):
+  for epoch in range(epochs):
     model.train()
     perm = torch.randperm(n)
     for start in range(0, n, batch_size):
@@ -85,14 +89,15 @@ def train_implicit(train, val, frozen, ckpt, *, epochs=50, lr=1e-3, weight_decay
       v = model.item_factor(frozen[tr_idx[b]])
       inbatch_softmax_loss(u, v, tr_idx[b]).backward()
       opt.step()
-      model.eval()
-      recall = _val_recall(model, val, frozen, n_books, rng)
-      if recall > best + 1e-5:
-          best, best_state, since = recall, copy.deepcopy(model.state_dict()), 0
-      else:
-        since += 1
-        if since >= patience:
-            break
+    model.eval()
+    recall = _val_recall(model, val, frozen, n_books, rng)
+    print(f"[train_implicit] epoch {epoch + 1}: val Recall@{VAL_K}={recall:.4f}")
+    if recall > best + 1e-5:
+        best, best_state, since = recall, copy.deepcopy(model.state_dict()), 0
+    else:
+      since += 1
+      if since >= patience:
+          break
   if best_state is not None:
     model.load_state_dict(best_state)
   return model, best
