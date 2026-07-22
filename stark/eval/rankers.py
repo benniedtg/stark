@@ -18,7 +18,7 @@ class PopularityRanker:
     self._pop = pop_count
 
   def scores(self, row, candidate_ids):
-    return np.array([self._pop.get(int(b), 0) for b in candidate_ids], dtype="float64")
+    return np.array([self._pop.get(int(b), 0) - int(b) * 1e-12 for b in candidate_ids], dtype="float64")
 
 
 class CFRanker:

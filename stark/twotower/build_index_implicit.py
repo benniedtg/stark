@@ -18,24 +18,32 @@ def _load_model():
     model = TwoTower(in_dim=ckpt["in_dim"], d=ckpt["d"], hidden=ckpt["hidden"])
     model.load_state_dict(ckpt["state_dict"])
     model.eval()
-    return model
+    return model, float(ckpt.get("implicit_residual_weight", 0.05))
 
 
 def main() -> None:
     frozen = pd.read_parquet(DATA_DIR / "item_frozen.parquet")
     book_ids = frozen["book_id"].to_numpy()
     item = torch.tensor(np.stack([np.asarray(v, dtype="float32") for v in frozen["vec"]]))
-    model = _load_model()
-    with torch.no_grad(): 
-        served = model.item_factor(item).numpy()             # (N, 256)
+    model, residual_weight = _load_model()
+    with torch.no_grad():
+        served = model.implicit_item_factor(item, residual_weight=residual_weight).numpy()
 
     conn = connect(db_url())
     apply_sql_file(conn, "sql/005_implicit.sql")
     with conn.cursor() as cur:
+        cur.execute("DROP INDEX IF EXISTS idx_item_embeddings_implicit_hnsw")
         cur.execute("TRUNCATE item_embeddings_implicit")
         with cur.copy("COPY item_embeddings_implicit (book_id, vec) FROM STDIN") as copy:
             for bid, vec in zip(book_ids, served):
                 copy.write_row((int(bid), to_pgvector(vec)))
+    conn.commit()
+
+    with conn.cursor() as cur:
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_item_embeddings_implicit_hnsw "
+            "ON item_embeddings_implicit USING hnsw (vec vector_ip_ops)"
+        )
     conn.commit()
 
     with conn.cursor() as cur:

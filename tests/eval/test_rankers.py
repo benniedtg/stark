@@ -1,5 +1,6 @@
 import numpy as np
 
+from stark.eval.metrics import rank_of_positive
 from stark.eval.rankers import CFRanker, PopularityRanker, Row, TwoTowerRanker
 
 
@@ -9,8 +10,15 @@ def _row(user_id, book_id, index=0):
 
 def test_popularity_scores_train_counts_and_zero_for_unseen():
   r = PopularityRanker({100: 5, 101: 3})
-  np.testing.assert_array_equal(r.scores(_row("u", 100), [100, 101, 102]), [5.0, 3.0, 0.0])
+  np.testing.assert_allclose(r.scores(_row("u", 100), [100, 101, 102]), [5.0, 3.0, 0.0], rtol=0, atol=1e-9)
   assert r.name == "popularity"
+
+
+def test_popularity_breaks_count_ties_by_book_id():
+  r = PopularityRanker({})
+  # Lower book_id wins the deterministic tie, so book 100 outranks book 101.
+  assert rank_of_positive(r.scores(_row("u", 101), [101, 100])) == 2
+  assert rank_of_positive(r.scores(_row("u", 100), [100, 101])) == 1
 
 
 def _cf():

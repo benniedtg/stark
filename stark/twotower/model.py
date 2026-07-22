@@ -6,6 +6,7 @@ Score = global_mean + u.v + b. The item tower output IS the stored 129-d retriev
 querying with [u || 1] under inner product reproduces u.v + b."""
 
 import torch
+import torch.nn.functional as F
 from torch import nn
 
 def _mlp(in_dim: int, hidden:int, out_dim: int) -> nn.Sequential:
@@ -36,6 +37,29 @@ class TwoTower(nn.Module):
     def item_factor(self, item_frozen: torch.Tensor) -> torch.Tensor:
         """(N, d) ranking/retrieval item vector v (no bias) for implicit u.v."""
         return self.item_mlp(item_frozen)[:, : self.d]
+
+    def _content_prefix(self, frozen: torch.Tensor) -> torch.Tensor:
+        return frozen[:, : self.d]
+
+    def implicit_user_vec(
+        self, history: torch.Tensor, has_history: torch.Tensor, residual_weight: float = 0.05
+    ) -> torch.Tensor:
+        """Implicit retrieval user vector: normalized content anchor + small learned residual."""
+        content = torch.where(
+            has_history.unsqueeze(-1),
+            self._content_prefix(history),
+            torch.zeros(history.shape[0], self.d, dtype=history.dtype, device=history.device),
+        )
+        return F.normalize(content + residual_weight * self.user_vec(history, has_history), dim=-1)
+
+    def implicit_item_factor(
+        self, item_frozen: torch.Tensor, residual_weight: float = 0.05
+    ) -> torch.Tensor:
+        """Implicit retrieval item vector: normalized content anchor + small learned residual."""
+        return F.normalize(
+            self._content_prefix(item_frozen) + residual_weight * self.item_factor(item_frozen),
+            dim=-1,
+        )
 
     def forward(self, history, has_history, item_frozen) -> torch.Tensor:
         u = self.user_vec(history, has_history)

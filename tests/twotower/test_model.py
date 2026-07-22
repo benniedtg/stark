@@ -1,4 +1,5 @@
 import torch
+import torch.nn.functional as F
 from stark.twotower.model import TwoTower
 
 def _model():
@@ -44,3 +45,19 @@ def test_item_factor_is_v_without_bias():
     v_from_out, _b = m.item_out(item)
     assert v.shape == (4, 4)                       # d=4, bias dropped
     torch.testing.assert_close(v, v_from_out)
+
+
+def test_implicit_item_factor_anchors_to_normalized_content_prefix():
+    m = _model()
+    item = torch.randn(3, 8)
+    out = m.implicit_item_factor(item, residual_weight=0.0)
+    torch.testing.assert_close(out, F.normalize(item[:, :4], dim=-1))
+
+
+def test_implicit_user_vec_anchors_history_and_handles_empty_history():
+    m = _model()
+    hist = torch.randn(2, 8)
+    has = torch.tensor([True, False])
+    out = m.implicit_user_vec(hist, has, residual_weight=0.0)
+    expected = torch.stack([F.normalize(hist[0, :4], dim=-1), torch.zeros(4)])
+    torch.testing.assert_close(out, expected)
