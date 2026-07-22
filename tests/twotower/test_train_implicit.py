@@ -41,3 +41,26 @@ def test_recall_at_k_counts_rank_within_k():
     assert recall_at_k(pos, negs, k=1) == 1 / 3
     assert recall_at_k(pos, negs, k=2) == 2 / 3
     assert recall_at_k(pos, negs, k=3) == 1.0
+
+
+def test_inbatch_softmax_extra_negatives_raise_loss():
+    # K extra uniform negatives (distinct items) add real competitors -> loss must rise vs the
+    # in-batch-only case. Guards that the extra-negative path actually enters the denominator.
+    u = torch.eye(2)
+    v = torch.eye(2)
+    item_index = torch.tensor([1, 2])
+    base = float(inbatch_softmax_loss(u, v, item_index))
+    with_neg = float(inbatch_softmax_loss(
+        u, v, item_index, torch.tensor([[1.0, 0.0]]), torch.tensor([9])))
+    assert with_neg > base
+
+
+def test_inbatch_softmax_extra_negative_equal_to_positive_is_masked():
+    # An extra "negative" whose item == the row's positive must be masked (never penalise the
+    # positive against itself) -> loss stays 0. A distinct-item extra negative is NOT masked -> >0.
+    u = torch.tensor([[1.0, 0.0]])
+    v = torch.tensor([[1.0, 0.0]])                 # single positive, item 7
+    item_index = torch.tensor([7])
+    aligned = torch.tensor([[1.0, 0.0]])           # a strongly-aligned extra negative vector
+    assert float(inbatch_softmax_loss(u, v, item_index, aligned, torch.tensor([7]))) == 0.0
+    assert float(inbatch_softmax_loss(u, v, item_index, aligned, torch.tensor([9]))) > 0.0

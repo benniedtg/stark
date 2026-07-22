@@ -1,7 +1,9 @@
-"""Implicit ranking: train with in-batch sampled-softmax on pure u.v (no bias), early-stop on val Recall@k vs sampled negatives
+"""Implicit ranking: train with in-batch sampled-softmax on pure u.v (no bias) plus K extra
+uniform-random negatives per batch; early-stop on full-catalogue val Recall@k.
 
-Positives = rating >= 4 rows. In batch negatives are the other items in the batch; a duplicated positive is masked so it is never treated
-as its own negative."""
+Positives = rating >= 4 rows. Negatives are the other items in the batch plus K uniformly-sampled
+catalogue items; any negative equal to a row's positive is masked so a positive is never its own
+negative."""
 import copy 
 from pathlib import Path
 
@@ -15,22 +17,31 @@ from stark.twotower.model import TwoTower
 
 DATA_DIR = Path("data")
 VAL_K = 10
-VAL_NEGATIVES = 100
-VAL_SAMPLE = 5000
+VAL_SAMPLE = 1000        # val users ranked against the FULL catalogue (early-stop signal only)
+K_NEG = 2048             # extra uniform-random negatives per batch, on top of the in-batch ones
 
 def positives(df):
   """Keep only rating >= 4 rows (the likesd positives for implicit ranking)"""
   return df[df["rating"] >= LIKED_THRESHOLD].reset_index(drop=True)
 
-def inbatch_softmax_loss(u, v, item_index):
-  """Sampled-softmax over in-batch negatives. u, v: (B, d); item_index: (B,) int.
-  logits[i,j] = u_i . v_j, target = diagonal. Off-diagonal cells whose column item equals the
-  row's positive item are masked (a duplicated positive must not be its own negative)."""
-  logits = u @ v.t()
-  same = item_index.unsqueeze(0) == item_index.unsqueeze(1)
-  eye = torch.eye(item_index.shape[0], dtype=torch.bool, device=logits.device)
-  logits = logits.masked_fill(same & ~eye, float("-inf"))
-  target = torch.arange(item_index.shape[0], device=logits.device)
+def inbatch_softmax_loss(u, v, item_index, v_neg=None, neg_index=None):
+  """Sampled-softmax over in-batch negatives, plus optional K extra uniform negatives shared
+  across the batch. u,v: (B,d); item_index: (B,). v_neg: (K,d); neg_index: (K,) or None.
+  logits[i,j] = u_i . V_j over columns V = [v ; v_neg]; target = the diagonal positive. Any
+  off-target column whose item equals row i's positive item is masked -inf (an in-batch duplicate
+  OR an extra negative that happens to be the positive must not count as a negative)."""
+  B = item_index.shape[0]
+  if v_neg is not None:
+    v = torch.cat([v, v_neg], dim=0)                          # (B+K, d)
+    col_index = torch.cat([item_index, neg_index], dim=0)     # (B+K,)
+  else:
+    col_index = item_index
+  logits = u @ v.t()                                          # (B, B) or (B, B+K)
+  same = col_index.unsqueeze(0) == item_index.unsqueeze(1)    # (B, cols): col item == row positive
+  keep_pos = torch.zeros_like(same)
+  keep_pos[torch.arange(B, device=logits.device), torch.arange(B, device=logits.device)] = True
+  logits = logits.masked_fill(same & ~keep_pos, float("-inf"))
+  target = torch.arange(B, device=logits.device)
   return F.cross_entropy(logits, target)
 
 def recall_at_k(pos_scores, neg_scores, k):
@@ -38,21 +49,25 @@ def recall_at_k(pos_scores, neg_scores, k):
   higher = (neg_scores > pos_scores[:, None]).sum(axis=1)
   return float((higher < k).mean()) 
 
-def _val_recall(model, val, frozen, n_books, rng):
-  """Val Recall@VAL_K vs VAL_NEGATIVES uniformly-sampled negatives (early-stop signal only)."""
-  hist = torch.from_numpy(val["history"])
-  has = torch.from_numpy(val["has_history"])
+def _val_recall(model, val, frozen, rng):
+  """Val Recall@VAL_K vs the FULL catalogue (u.v over every item); early-stop signal only.
+
+  Changed 2026-07-21 from sampled negatives to full-catalogue ranking: Increment 3b showed the
+  sampled signal saturates early and is blind to the retrieval collapse it was meant to guard.
+  No seen-item exclusion (a cheap relative signal for early-stop/checkpoint pick, not reported)."""
   idx = val["item_index"]
   m = min(VAL_SAMPLE, len(idx))
   sel = rng.choice(len(idx), size=m, replace=False)
   with torch.no_grad():
-    u = model.user_vec(hist[sel], has[sel])                        # (m, d)
-    pos = (u * model.item_factor(frozen[idx[sel]])).sum(-1).numpy()
-    neg_rows = rng.integers(0, n_books, size=(m, VAL_NEGATIVES))
-    v_neg = model.item_factor(frozen[neg_rows.reshape(-1)])        # (m*N, d)
-    u_rep = u.repeat_interleave(VAL_NEGATIVES, dim=0)
-    negs = (u_rep * v_neg).sum(-1).numpy().reshape(m, VAL_NEGATIVES)
-  return recall_at_k(pos, negs, VAL_K)
+    V = model.item_factor(frozen).numpy()                          # (n_books, d) every item
+    u = model.user_vec(torch.from_numpy(val["history"][sel]),
+                       torch.from_numpy(val["has_history"][sel])).numpy()   # (m, d)
+  pos_rows = idx[sel]
+  hits = 0
+  for i in range(m):
+    scores = V @ u[i]                                              # (n_books,) exact u.v
+    hits += int((scores > scores[pos_rows[i]]).sum() < VAL_K)      # rank <= VAL_K -> hit
+  return hits / m
 
 def train_implicit(train, val, frozen, ckpt, *, epochs=50, lr=1e-3, weight_decay = 1e-5, batch_size= 2048, patience=8, seed=0):
   """Warm-start from ckpt, train user_MLP + item_MLP on in-batch sampled-softmax,
@@ -74,7 +89,7 @@ def train_implicit(train, val, frozen, ckpt, *, epochs=50, lr=1e-3, weight_decay
 
   model.eval()
   print(f"[train_implicit] warm-start val Recall@{VAL_K}="
-        f"{_val_recall(model, val, frozen, n_books, rng):.4f}")
+        f"{_val_recall(model, val, frozen, rng):.4f}")
 
   best, best_state, since = -1.0, None, 0
   for epoch in range(epochs):
@@ -87,10 +102,12 @@ def train_implicit(train, val, frozen, ckpt, *, epochs=50, lr=1e-3, weight_decay
       opt.zero_grad()
       u = model.user_vec(tr_hist[b], tr_has[b])
       v = model.item_factor(frozen[tr_idx[b]])
-      inbatch_softmax_loss(u, v, tr_idx[b]).backward()
+      neg_rows = torch.randint(0, n_books, (K_NEG,))             # K extra uniform-catalogue negatives
+      v_neg = model.item_factor(frozen[neg_rows])
+      inbatch_softmax_loss(u, v, tr_idx[b], v_neg, neg_rows).backward()
       opt.step()
     model.eval()
-    recall = _val_recall(model, val, frozen, n_books, rng)
+    recall = _val_recall(model, val, frozen, rng)
     print(f"[train_implicit] epoch {epoch + 1}: val Recall@{VAL_K}={recall:.4f}")
     if recall > best + 1e-5:
         best, best_state, since = recall, copy.deepcopy(model.state_dict()), 0
